@@ -23,17 +23,24 @@ class MpesaController extends Controller
         }
 
         $paidOrder = DB::transaction(function () use ($cb) {
-            $order = Order::where('checkout_request_id', $cb['CheckoutRequestID'])
+            $order = Order::withTrashed()
+                ->where('checkout_request_id', $cb['CheckoutRequestID'])
                 ->lockForUpdate()
                 ->first();
 
-            // Safaricom can send the same callback twice: only act on pending orders.
-            if (!$order || $order->status !== Order::PENDING) {
+            // Unknown order, or already paid/collected (Safaricom can send a callback twice).
+            if (!$order || in_array($order->status, [Order::PAID, Order::COLLECTED], true)) {
                 return null;
             }
 
             if ((int) ($cb['ResultCode'] ?? 1) === 0) {
+                // Money was received. This also covers a LATE payment on an order we had
+                // already marked failed (or that the student removed): the order comes back to life.
                 $items = collect($cb['CallbackMetadata']['Item'] ?? []);
+
+                if ($order->trashed()) {
+                    $order->restore();
+                }
 
                 $order->update([
                     'status' => Order::PAID,
@@ -44,7 +51,10 @@ class MpesaController extends Controller
                 return $order;
             }
 
-            $order->update(['status' => Order::FAILED]);
+            if ($order->status === Order::PENDING) {
+                $order->update(['status' => Order::FAILED]);
+            }
+
             return null;
         });
 

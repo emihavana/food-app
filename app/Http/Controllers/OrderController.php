@@ -93,4 +93,74 @@ class OrderController extends Controller
 
         return Inertia::render('Orders/Show', ['order' => $order->summary(withCode: true)]);
     }
+
+    /** Student pays again for a failed order (optionally with a different M-Pesa number). */
+    public function retry(Request $request, Order $order, MpesaService $mpesa)
+    {
+        abort_unless($order->user_id === $request->user()->id, 403);
+        abort_unless($order->status === Order::FAILED, 422);
+
+        $request->merge(['phone' => Phone::normalize($request->input('phone', $order->phone))]);
+        $data = $request->validate(
+            ['phone' => ['required', 'regex:/^254[17]\d{8}$/']],
+            ['phone.regex' => 'Enter a valid Safaricom number, e.g. 0712345678.'],
+        );
+
+        $order->load('items.food');
+
+        $unavailable = $order->items
+            ->filter(fn ($i) => !$i->food || $i->food->trashed() || !$i->food->is_available)
+            ->map(fn ($i) => $i->food?->name ?? 'An item')
+            ->unique();
+
+        if ($unavailable->isNotEmpty()) {
+            return back()->with('error', $unavailable->implode(', ')
+                . ' is not available right now, so this order cannot be paid. Please place a new order.');
+        }
+
+        // Use today's prices in case the admin changed them since the first attempt.
+        $total = 0;
+        foreach ($order->items as $item) {
+            $item->update(['price' => $item->food->price]);
+            $total += $item->food->price * $item->quantity;
+        }
+
+        $order->update([
+            'phone' => $data['phone'],
+            'total' => $total,
+            'status' => Order::PENDING,
+            'checkout_request_id' => null,
+            'mpesa_receipt' => null,
+        ]);
+
+        try {
+            $order->update(['checkout_request_id' => $mpesa->stkPush($order)]);
+        } catch (Throwable $e) {
+            report($e);
+            $order->update(['status' => Order::FAILED]);
+
+            return back()->with('error', 'We could not start the M-Pesa payment. Please try again.');
+        }
+
+        return to_route('orders.show', $order);
+    }
+
+    /** Remove one failed order from the student's list. */
+    public function destroy(Request $request, Order $order)
+    {
+        abort_unless($order->user_id === $request->user()->id, 403);
+        abort_unless($order->status === Order::FAILED, 422);
+
+        $order->delete();
+
+        return to_route('orders.index')->with('success', 'Order removed.');
+    }
+
+    /** Remove all of the student's failed orders. */
+    public function clearFailed(Request $request)
+    {
+        $request->user()->orders()->where('status', Order::FAILED)->delete();
+
+        return back()->with('success', 'Failed orders cleared.');
+    }
 }

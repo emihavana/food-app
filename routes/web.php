@@ -25,6 +25,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
     Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
     Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
+    Route::post('/orders/{order}/retry', [OrderController::class, 'retry'])->name('orders.retry');
+    Route::delete('/orders/failed', [OrderController::class, 'clearFailed'])->name('orders.clear-failed');
+    Route::delete('/orders/{order}', [OrderController::class, 'destroy'])->name('orders.destroy');
 });
 
 // Admin

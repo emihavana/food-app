@@ -1,14 +1,15 @@
 <script setup>
 import { onMounted, onUnmounted } from 'vue'
-import { Link, router } from '@inertiajs/vue3'
+import { Link, router, useForm } from '@inertiajs/vue3'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import { kes, when, statusLabels, statusStyles } from '@/utils'
-import { Loader2, CircleCheck, CircleX, PackageCheck, Smartphone, ArrowLeft } from '@lucide/vue'
+import { Loader2, CircleCheck, CircleX, PackageCheck, Smartphone, ArrowLeft, RotateCcw, Trash2 } from '@lucide/vue'
 
 defineOptions({ layout: AppLayout })
 const props = defineProps({ order: Object })
 
-// While waiting for M-Pesa, check the order every 3 seconds. It stops by itself once the status changes.
+// While waiting for M-Pesa, check the order every 3 seconds. After a retry the status goes back to
+// "pending", so the same timer picks it up again.
 let timer
 onMounted(() => {
   timer = setInterval(() => {
@@ -16,6 +17,10 @@ onMounted(() => {
   }, 3000)
 })
 onUnmounted(() => clearInterval(timer))
+
+const retryForm = useForm({ phone: props.order.phone })
+const retry = () => retryForm.post(`/orders/${props.order.id}/retry`, { preserveScroll: true })
+const remove = () => router.delete(`/orders/${props.order.id}`)
 </script>
 
 <template>
@@ -55,8 +60,28 @@ onUnmounted(() => clearInterval(timer))
       <template v-else>
         <CircleX class="mx-auto h-10 w-10 text-red-500" />
         <h1 class="mt-3 text-xl font-semibold">Payment did not go through</h1>
-        <p class="mt-1 text-sm text-gray-600">You were not charged. Try placing the order again.</p>
-        <Link href="/" class="mt-4 inline-block rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white">Back to the menu</Link>
+        <p class="mt-1 text-sm text-gray-600">
+          The prompt may have been cancelled or timed out, or the number may be wrong.
+          If M-Pesa did charge you, this order updates by itself.
+        </p>
+
+        <div class="mx-auto mt-4 max-w-xs text-left">
+          <label class="mb-1 block text-xs font-medium text-gray-600">M-Pesa number</label>
+          <div class="relative">
+            <Smartphone class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input v-model="retryForm.phone" inputmode="tel" class="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-200" />
+          </div>
+          <p v-if="retryForm.errors.phone" class="mt-1 text-xs text-red-600">{{ retryForm.errors.phone }}</p>
+        </div>
+
+        <button :disabled="retryForm.processing" class="mx-auto mt-4 flex w-full max-w-xs items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-semibold text-white disabled:opacity-60" @click="retry">
+          <Loader2 v-if="retryForm.processing" class="h-4 w-4 animate-spin" />
+          <RotateCcw v-else class="h-4 w-4" />
+          Pay {{ kes(order.total) }} again
+        </button>
+        <button class="mx-auto mt-2 flex items-center gap-1.5 text-sm text-gray-500" @click="remove">
+          <Trash2 class="h-4 w-4" /> Remove this order
+        </button>
       </template>
     </div>
 
