@@ -57,4 +57,28 @@ class MpesaService
 
         return $res->json('CheckoutRequestID');
     }
+    /** Asks Safaricom whether a payment went through. Returns 'paid', 'failed', or null (still waiting). */
+public function queryStatus(Order $order): ?string
+{
+    if (!$order->checkout_request_id) {
+        return null;
+    }
+
+    $shortcode = config('mpesa.shortcode');
+    $timestamp = now()->format('YmdHis');
+
+    $res = Http::withToken($this->token())->timeout(30)->post($this->base() . '/mpesa/stkpushquery/v1/query', [
+        'BusinessShortCode' => $shortcode,
+        'Password' => base64_encode($shortcode . config('mpesa.passkey') . $timestamp),
+        'Timestamp' => $timestamp,
+        'CheckoutRequestID' => $order->checkout_request_id,
+    ]);
+
+    // Still being processed (errorCode 500.001.1001), or the response is unclear: try again later.
+    if ($res->json('errorCode') || $res->json('ResultCode') === null) {
+        return null;
+    }
+
+    return (string) $res->json('ResultCode') === '0' ? 'paid' : 'failed';
+}
 }

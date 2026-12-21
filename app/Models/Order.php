@@ -67,4 +67,24 @@ class Order extends Model
             ])->values(),
         ];
     }
+    /** Marks the order paid, issues the pickup code and queues the WhatsApp message. */
+public function markPaid(?string $receipt = null): void
+{
+    $this->update([
+        'status' => self::PAID,
+        'mpesa_receipt' => $receipt,
+        'pickup_code' => self::newPickupCode(),
+    ]);
+
+    $this->load('items.food');
+    $lines = $this->items->map(fn ($i) => "{$i->quantity} x " . ($i->food?->name ?? 'Item'))->implode(', ');
+
+    \App\Jobs\SendWhatsAppMessage::dispatch($this->phone,
+        "✅ Order #{$this->id} confirmed\n" .
+        "{$lines}\n" .
+        "Paid KES {$this->total}" . ($receipt ? " (M-Pesa ref {$receipt})" : '') . "\n\n" .
+        "Your pickup code: *{$this->pickup_code}*\n" .
+        "Show this code at the counter to collect your food."
+    );
+}
 }

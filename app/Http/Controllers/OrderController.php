@@ -8,6 +8,7 @@ use App\Services\MpesaService;
 use App\Support\Phone;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Throwable;
@@ -85,16 +86,34 @@ class OrderController extends Controller
         return to_route('orders.show', $order);
     }
 
-   public function show(Request $request, Order $order)
+  public function show(Request $request, Order $order, MpesaService $mpesa)
 {
     abort_unless($order->user_id === $request->user()->id, 403);
 
-    // Fallback in case cron isn't running: an unpaid order expires 3 minutes after the prompt was sent.
-    if ($order->status === Order::PENDING && $order->updated_at->lt(now()->subMinutes(3))) {
-        $order->update(['status' => Order::FAILED]);
+    if ($order->status === Order::PENDING) {
+        // Give the prompt a few seconds, then ask Safaricom directly (at most once every 10 seconds per order).
+        if ($order->created_at->lt(now()->subSeconds(15)) && Cache::add("mpesa-query-{$order->id}", true, 10)) {
+            try {
+                $result = $mpesa->queryStatus($order);
+            } catch (Throwable $e) {
+                report($e);
+                $result = null;
+            }
+
+            if ($result === 'paid') {
+                $order->markPaid();
+            } elseif ($result === 'failed') {
+                $order->update(['status' => Order::FAILED]);
+            }
+        }
+
+        // Last resort: no answer after 3 minutes means the prompt was not completed.
+        if ($order->status === Order::PENDING && $order->created_at->lt(now()->subMinutes(3))) {
+            $order->update(['status' => Order::FAILED]);
+        }
     }
 
-    $order->load('items.food');
+    $order->refresh()->load('items.food');
 
     return Inertia::render('Orders/Show', ['order' => $order->summary(withCode: true)]);
 }
