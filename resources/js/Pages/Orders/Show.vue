@@ -3,13 +3,12 @@ import { onMounted, onUnmounted } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import { kes, when, statusLabels, statusStyles } from '@/utils'
-import { Loader2, CircleCheck, CircleX, PackageCheck, Smartphone, ArrowLeft, RotateCcw, Trash2 } from '@lucide/vue'
+import { Loader2, CircleCheck, CircleX, PackageCheck, Smartphone, ArrowLeft, RotateCcw, Trash2, Ban } from '@lucide/vue'
 
 defineOptions({ layout: AppLayout })
 const props = defineProps({ order: Object })
 
-// While waiting for M-Pesa, check the order every 3 seconds. After a retry the status goes back to
-// "pending", so the same timer picks it up again.
+// While waiting for M-Pesa, check the order every 3 seconds. The server also expires it after 3 minutes.
 let timer
 onMounted(() => {
   timer = setInterval(() => {
@@ -17,6 +16,9 @@ onMounted(() => {
   }, 3000)
 })
 onUnmounted(() => clearInterval(timer))
+
+const cancelling = useForm({})
+const cancel = () => cancelling.post(`/orders/${props.order.id}/cancel`, { preserveScroll: true })
 
 const retryForm = useForm({ phone: props.order.phone })
 const retry = () => retryForm.post(`/orders/${props.order.id}/retry`, { preserveScroll: true })
@@ -39,6 +41,17 @@ const remove = () => router.delete(`/orders/${props.order.id}`)
         <p class="mt-1 flex items-center justify-center gap-1 text-sm text-gray-600">
           <Smartphone class="h-4 w-4" /> Enter your M-Pesa PIN to pay {{ kes(order.total) }}.
         </p>
+        <p class="mt-2 text-xs text-gray-500">No prompt on your phone? Cancel and try again.</p>
+
+        <button
+          :disabled="cancelling.processing"
+          class="mx-auto mt-4 flex w-full max-w-xs items-center justify-center gap-2 rounded-xl border border-red-200 bg-white py-3 font-semibold text-red-600 disabled:opacity-60"
+          @click="cancel"
+        >
+          <Loader2 v-if="cancelling.processing" class="h-4 w-4 animate-spin" />
+          <Ban v-else class="h-4 w-4" />
+          Cancel payment
+        </button>
       </template>
 
       <template v-else-if="order.status === 'paid'">

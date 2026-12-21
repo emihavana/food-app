@@ -85,14 +85,19 @@ class OrderController extends Controller
         return to_route('orders.show', $order);
     }
 
-    public function show(Request $request, Order $order)
-    {
-        abort_unless($order->user_id === $request->user()->id, 403);
+   public function show(Request $request, Order $order)
+{
+    abort_unless($order->user_id === $request->user()->id, 403);
 
-        $order->load('items.food');
-
-        return Inertia::render('Orders/Show', ['order' => $order->summary(withCode: true)]);
+    // Fallback in case cron isn't running: an unpaid order expires 3 minutes after the prompt was sent.
+    if ($order->status === Order::PENDING && $order->updated_at->lt(now()->subMinutes(3))) {
+        $order->update(['status' => Order::FAILED]);
     }
+
+    $order->load('items.food');
+
+    return Inertia::render('Orders/Show', ['order' => $order->summary(withCode: true)]);
+}
 
     /** Student pays again for a failed order (optionally with a different M-Pesa number). */
     public function retry(Request $request, Order $order, MpesaService $mpesa)
@@ -145,6 +150,17 @@ class OrderController extends Controller
         return to_route('orders.show', $order);
     }
 
+    /** Student cancels a payment that is still waiting for the M-Pesa PIN. */
+public function cancel(Request $request, Order $order)
+{
+    abort_unless($order->user_id === $request->user()->id, 403);
+
+    if ($order->status === Order::PENDING) {
+        $order->update(['status' => Order::FAILED]);
+    }
+
+    return back()->with('success', 'Payment cancelled. You can try again.');
+}
     /** Remove one failed order from the student's list. */
     public function destroy(Request $request, Order $order)
     {

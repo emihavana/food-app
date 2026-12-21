@@ -28,6 +28,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/orders/{order}/retry', [OrderController::class, 'retry'])->name('orders.retry');
     Route::delete('/orders/failed', [OrderController::class, 'clearFailed'])->name('orders.clear-failed');
     Route::delete('/orders/{order}', [OrderController::class, 'destroy'])->name('orders.destroy');
+    Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
 });
 
 // Admin
