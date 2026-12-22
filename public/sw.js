@@ -1,8 +1,12 @@
-const CACHE = 'food-v1';
+const CACHE = 'food-v4';
 const ASSETS = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
+  e.waitUntil(
+    caches.open(CACHE).then((c) =>
+      Promise.all(ASSETS.map((url) => c.add(url).catch(() => {})))
+    )
+  );
   self.skipWaiting();
 });
 
@@ -13,9 +17,15 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
-// Network first, so orders and payment status are always live.
-// The cache is only a fallback when the phone is offline.
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  if (new URL(req.url).origin !== self.location.origin) return;
+
+  // Pages (login, menu, orders, payment status) always come from the server, never the cache.
+  if (req.mode === 'navigate') return;
+
+  e.respondWith(
+    fetch(req).catch(() => caches.match(req).then((r) => r || Response.error()))
+  );
 });
